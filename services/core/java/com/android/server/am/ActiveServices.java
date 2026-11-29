@@ -567,6 +567,8 @@ public final class ActiveServices {
 // QTI_BEGIN: 2023-04-06: Core: Add servicetracker AIDl support for service lifecycle event
     private vendor.qti.hardware.servicetracker.V1_0.IServicetracker mServicetracker;
     private vendor.qti.hardware.servicetrackeraidl.IServicetracker  mServicetracker_aidl;
+    private boolean mServicetrackerChecked;
+    private boolean mServicetrackerAidlChecked;
 
 // QTI_END: 2023-04-06: Core: Add servicetracker AIDl support for service lifecycle event
 // QTI_BEGIN: 2022-10-06: Core: Merge changes from topic "am-000f4089-22e1-4b8b-a1ba-7df6718ad762" into t-keystone-qcom-dev
@@ -941,7 +943,8 @@ public final class ActiveServices {
 
 // QTI_BEGIN: 2019-06-24: Core: Inform Servicetracker HAL about Service Lifecycle events
     private boolean getServicetrackerInstance() {
-        if (mServicetracker == null ) {
+        if (!mServicetrackerChecked) {
+            mServicetrackerChecked = true;
             try {
                 mServicetracker = IServicetracker.getService(false);
             } catch (java.util.NoSuchElementException e) {
@@ -955,7 +958,7 @@ public final class ActiveServices {
                 return false;
             }
         }
-        return true;
+        return mServicetracker != null;
     }
 
 // QTI_END: 2019-06-24: Core: Inform Servicetracker HAL about Service Lifecycle events
@@ -966,7 +969,8 @@ public final class ActiveServices {
         if (!mIsAIDLSupported) return false;
 
 // QTI_BEGIN: 2023-04-06: Core: Add servicetracker AIDl support for service lifecycle event
-        if (mServicetracker_aidl == null ) {
+        if (!mServicetrackerAidlChecked) {
+            mServicetrackerAidlChecked = true;
             try {
 // QTI_END: 2023-04-06: Core: Add servicetracker AIDl support for service lifecycle event
                 IBinder mBinder = ServiceManager.getService(AIDL_SERVICE);
@@ -984,7 +988,7 @@ public final class ActiveServices {
                 return false;
             }
         }
-        return true;
+        return mServicetracker_aidl != null;
     }
 
 // QTI_END: 2023-04-06: Core: Add servicetracker AIDl support for service lifecycle event
