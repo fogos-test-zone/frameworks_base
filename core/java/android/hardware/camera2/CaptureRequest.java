@@ -284,16 +284,14 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
             if (mIsReprocess) {
                 mRequestType = REQUEST_TYPE_REPROCESS;
             } else {
-                Boolean enableZsl = mLogicalCameraSettings.get(CaptureRequest.CONTROL_ENABLE_ZSL);
-                boolean isZslStill = false;
-                if (enableZsl != null && enableZsl) {
-                    int captureIntent = mLogicalCameraSettings.get(
-                            CaptureRequest.CONTROL_CAPTURE_INTENT);
-                    if (captureIntent == CameraMetadata.CONTROL_CAPTURE_INTENT_STILL_CAPTURE) {
-                        isZslStill = true;
-                    }
-                }
-                mRequestType = isZslStill ? REQUEST_TYPE_ZSL_STILL : REQUEST_TYPE_REGULAR;
+                // Multi-frame HAL captures (such as HDR with CONTROL_ENABLE_ZSL=false) can
+                // emit shutters and results behind repeating preview frames; track all
+                // non-reprocess STILL_CAPTURE requests on the out-of-order still lane.
+                Integer captureIntent = mLogicalCameraSettings.get(
+                        CaptureRequest.CONTROL_CAPTURE_INTENT);
+                boolean isStillCapture = captureIntent != null
+                        && captureIntent == CameraMetadata.CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
+                mRequestType = isStillCapture ? REQUEST_TYPE_ZSL_STILL : REQUEST_TYPE_REGULAR;
             }
         }
         return mRequestType;
