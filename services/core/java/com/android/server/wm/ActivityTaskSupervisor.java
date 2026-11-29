@@ -331,6 +331,8 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
 
 // QTI_BEGIN: 2020-06-27: Core: Passing every activity state change to Servicetracker HAL.
     private IServicetracker mServicetracker;
+    private boolean mServicetrackerChecked;
+    private Boolean mAidlServicetrackerDeclared;
 
 // QTI_END: 2020-06-27: Core: Passing every activity state change to Servicetracker HAL.
     /** Common synchronization logic used to save things to disks. */
@@ -541,8 +543,12 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
 
 // QTI_BEGIN: 2020-06-27: Core: Passing every activity state change to Servicetracker HAL.
     public IServicetracker getServicetrackerInstance() {
-        if (ServiceManager.isDeclared(AIDL_SERVICE)) return null;
-        if (mServicetracker == null) {
+        if (mAidlServicetrackerDeclared == null) {
+            mAidlServicetrackerDeclared = ServiceManager.isDeclared(AIDL_SERVICE);
+        }
+        if (mAidlServicetrackerDeclared) return null;
+        if (!mServicetrackerChecked) {
+            mServicetrackerChecked = true;
             try {
                 mServicetracker = IServicetracker.getService(false);
             } catch (java.util.NoSuchElementException e) {
@@ -561,6 +567,7 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
 
     public void destroyServicetrackerInstance() {
         mServicetracker = null;
+        mServicetrackerChecked = false;
     }
 
 // QTI_END: 2020-06-27: Core: Passing every activity state change to Servicetracker HAL.
