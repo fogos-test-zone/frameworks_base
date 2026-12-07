@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.load
+import com.android.systemui.penguin.CosFeature
+import com.android.systemui.penguin.rememberCosFeature
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconState
@@ -98,26 +100,38 @@ private fun MobileIcon(state: MobileIconState, iconModel: SignalIconModel.Cellul
     val contentColor = LocalContentColor.current
     val spacing = with(LocalDensity.current) { MobileIconDimensions.IconSpacingSp.toDp() }
 
-    if (activityContainerVisible) {
-        Column {
-            ActivityIndicators(
-                isActivityInVisible = activityInVisible,
-                isActivityOutVisible = activityOutVisible,
-                color = contentColor,
-            )
+    if (rememberCosFeature(CosFeature.DataIcon)) {
+        // ColorOS style: a small network type label with the activity chevrons under it.
+        com.android.systemui.statusbar.pipeline.shared.ui.composable.CosNetworkTypeLabel(
+            networkTypeIcon = networkTypeIcon,
+            ratContext = LocalContext.current,
+            activityVisible = activityContainerVisible,
+            activityIn = activityInVisible,
+            activityOut = activityOutVisible,
+            color = contentColor,
+        )
+    } else {
+        if (activityContainerVisible) {
+            Column {
+                ActivityIndicators(
+                    isActivityInVisible = activityInVisible,
+                    isActivityOutVisible = activityOutVisible,
+                    color = contentColor,
+                )
+            }
         }
-    }
 
-    networkTypeIcon?.let { networkIcon ->
-        val height = with(LocalDensity.current) { MobileIconDimensions.IconHeightSp.toDp() }
-        Box(modifier = Modifier.height(height), contentAlignment = Alignment.Center) {
-            Image(
-                painter = painterResource(networkIcon.resId),
-                contentDescription = networkIcon.contentDescription?.load(),
-                modifier = Modifier.height(height),
-                colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
-                contentScale = ContentScale.FillHeight,
-            )
+        networkTypeIcon?.let { networkIcon ->
+            val height = with(LocalDensity.current) { MobileIconDimensions.IconHeightSp.toDp() }
+            Box(modifier = Modifier.height(height), contentAlignment = Alignment.Center) {
+                Image(
+                    painter = painterResource(networkIcon.resId),
+                    contentDescription = networkIcon.contentDescription?.load(),
+                    modifier = Modifier.height(height),
+                    colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
+                    contentScale = ContentScale.FillHeight,
+                )
+            }
         }
     }
 

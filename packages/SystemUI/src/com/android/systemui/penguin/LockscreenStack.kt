@@ -44,6 +44,12 @@ object LockscreenStack {
     /** How much the expanded list covers the clock, 0 to 1; the clock region fades out with it. */
     var clockCover by mutableFloatStateOf(0f)
 
+    /**
+     * How far the bouncer covers the lock screen, 0 to 1. Window blurs drawn by the lock screen
+     * show through the bouncer, which is drawn in the same window, so they fade out with it.
+     */
+    var bouncerCover by mutableFloatStateOf(0f)
+
     /** How far the folded stack is dragged up, in pixels (0 or less), on its way to expanding. */
     var lift by mutableFloatStateOf(0f)
 
@@ -115,7 +121,21 @@ object LockscreenStack {
         artListeners.forEach(Runnable::run)
     }
 
-    /** Runs [listener] on the main thread each time [artShowing] changes. */
+    /** Whether the lock screen dozes on the ambient display, where no window blur is drawn. */
+    @JvmStatic
+    @Volatile
+    var dozing = false
+        private set
+
+    /** Called on the main thread. */
+    @JvmStatic
+    fun setDozing(dozing: Boolean) {
+        if (this.dozing == dozing) return
+        this.dozing = dozing
+        artListeners.forEach(Runnable::run)
+    }
+
+    /** Runs [listener] on the main thread each time [artShowing] or [dozing] changes. */
     @JvmStatic
     fun addArtListener(listener: Runnable) {
         artListeners.add(listener)

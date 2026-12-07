@@ -261,4 +261,15 @@
     <string name="penguin_edit_subtitle">Tap to resize, long press to move</string>
     <string name="penguin_edit_more">Add tiles</string>
 
+
+    <!-- Voice isolation tile: stock OPlus vocal prominence for calls -->
+    <string name="quick_settings_voice_isolation_label">Voice isolation</string>
+    <string name="quick_settings_voice_isolation_on">Calls</string>
+    <string name="quick_settings_voice_isolation_off">Standard</string>
+    <!-- Name of the roaming status bar icon. -->
+    <string name="status_bar_roaming">Roaming indicator</string>
+
+    <!-- Data disabled icon -->
+    <string name="data_disabled_icon_title">Data disabled icon</string>
+    <string name="status_bar_wifi_standard">Wi-Fi standard</string>
 </resources>

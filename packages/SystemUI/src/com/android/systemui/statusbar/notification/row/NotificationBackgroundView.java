@@ -91,7 +91,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     // When true, the blur region is forced to alpha 0 (dropped from the aggregator) but kept around.
     private boolean mBlurRegionSuppressed;
     private float mBlurRegionFade = 1f;
-    /** Re-tints the card when the media artwork starts or stops covering its window blur. */
+    /** Re-tints the card when the media artwork or the ambient display hides its window blur. */
     private final Runnable mArtListener = () -> {
         // A background not set up yet takes the art state when it is.
         if (mBackground != null) setTint(mTintColor != 0 ? mTintColor : mNormalColor);
@@ -428,16 +428,21 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     private int surfaceFor(int tintColor) {
         if (tintColor != mNormalColor || !LiquidGlass.isEnabled(getContext())) return tintColor;
+        // The light theme keeps dark and accent notification text, which needs a light frost
+        // behind it: the Liquid Glass surface is a dark smoke, and the COS shade is dark glass
+        // in both themes. The COS heads-up keeps its own measured glass.
+        if (isLightTheme() && !(mHeadsUpGlass && isCosShade())) return COS_LIGHT_CARD_FROST;
         if (mHeadsUpGlass) return LiquidGlass.headsUpSurface();
-        // The COS shade is dark glass in both themes; its light theme keeps dark and accent
-        // notification text, which needs a light frost behind it to stay readable.
-        return isCosLightShade() ? COS_LIGHT_CARD_FROST : LiquidGlass.viewSurface();
+        return LiquidGlass.viewSurface();
     }
 
-    private boolean isCosLightShade() {
-        return CosFeatures.isOn(getContext(), CosFeature.Shade)
-                && (getResources().getConfiguration().uiMode
-                        & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
+    private boolean isCosShade() {
+        return CosFeatures.isOn(getContext(), CosFeature.Shade);
+    }
+
+    private boolean isLightTheme() {
+        return (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
     }
 
     /**
@@ -508,7 +513,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
         // The light COS card glass was measured over COS's bright shade, but this shade is dark
         // glass in both themes. A light frost keeps the light theme's dark and accent text
         // readable on it, as on a heads-up card.
-        final int surface = artCoversBlur()
+        // The window blur is not drawn on the ambient display, and the light card's dark text
+        // needs its frost there too.
+        final boolean frostHere = artCoversBlur() || (cos
+                && mCosMaterial == COS_LIGHT_CARD_MATERIAL && LockscreenStack.getDozing());
+        final int surface = frostHere
                 ? surfaceFor(tintColor)
                 : cos
                         ? (mCosMaterial == COS_LIGHT_CARD_MATERIAL ? COS_LIGHT_CARD_FROST
@@ -522,7 +531,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
             baseLayer.setTint(surface);
         }
         if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setColor(cos ? Color.TRANSPARENT : surfaceFor(tintColor));
+            // Only the blur drawable is drawn while it exists: over the lock screen art, which
+            // hides the window blur, it carries the frost itself.
+            mBackgroundBlurDrawable.setColor(
+                    cos && !frostHere ? Color.TRANSPARENT : surfaceFor(tintColor));
         }
         mTintColor = tintColor;
         setStatefulColors();

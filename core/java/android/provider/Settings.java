@@ -7673,6 +7673,42 @@ public final class Settings {
         public static final String GESTURE_TWO_FINGER_SWIPE = "gesture_two_finger_swipe";
 
         /**
+         * Whether to show the carrier name on the lockscreen
+         * @hide
+         */
+        public static final String LOCKSCREEN_SHOW_CARRIER = "lockscreen_show_carrier";
+
+        /**
+         * Ignore app requests to dim the wallpaper; forces the wallpaper dim to 0
+         * @hide
+         */
+        public static final String BLOCK_WALLPAPER_DIMMING = "block_wallpaper_dimming";
+
+        /**
+         * Whether to center align lockscreen notification icons
+         * @hide
+         */
+        public static final String NOTIFICATION_ICONS_CENTER_ALIGNED = "notification_icons_center_aligned";
+
+        /**
+         * Whether to override carrier text with custom text
+         * @hide
+         */
+        public static final String LOCKSCREEN_SHOW_CUSTOM_CARRIER_TEXT = "lockscreen_show_custom_carrier_text";
+
+        /**
+         * Whether to display cross sign for a data disabled connection
+         * @hide
+         */
+        public static final String DATA_DISABLED_ICON = "data_disabled_icon";
+
+        /**
+         * Whether StatusBar icons should use app icon
+         * @hide
+         */
+        public static final String STATUSBAR_COLORED_ICONS = "statusbar_colored_icons";
+
+        /**
          * Keys we no longer back up under the current schema, but want to continue to
          * process when restoring historical backup datasets.
          *
@@ -19745,6 +19781,15 @@ public final class Settings {
          */
         @Readable
         public static final String ANGLE_DEBUG_PACKAGE = "angle_debug_package";
+
+        /** @hide */
+        public static final String HYBRID_RENDERING = "hybrid_rendering";
+        /** @hide */
+        public static final String HYBRID_RENDERING_SYSTEMUI = "hybrid_rendering_systemui";
+        /** @hide */
+        public static final String HYBRID_RENDERING_LAUNCHER = "hybrid_rendering_launcher";
+        /** @hide */
+        public static final String HYBRID_RENDERING_APPS = "hybrid_rendering_apps";
 
         /**
          * List of package names that should not use ANGLE unless explicitly opted in by users.

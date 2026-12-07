@@ -5862,9 +5862,12 @@ public class NotificationStackScrollLayout
      * Update colors of section headers, shade footer, and empty shade views.
      */
     void updateDecorViews() {
-        final @ColorInt int onSurface = mContext.getColor(
+        // Over Liquid Glass the shade is dark smoke in both themes, so the section headers and
+        // the empty shade read white, as in the dark theme.
+        final Context colors = LiquidGlass.whiteShadeContext(mContext);
+        final @ColorInt int onSurface = colors.getColor(
                 com.android.internal.R.color.materialColorOnSurface);
-        final @ColorInt int onSurfaceVariant = mContext.getColor(
+        final @ColorInt int onSurfaceVariant = colors.getColor(
                 com.android.internal.R.color.materialColorOnSurfaceVariant);
 
         ColorUpdateLogger colorUpdateLogger = ColorUpdateLogger.getInstance();
@@ -5881,29 +5884,10 @@ public class NotificationStackScrollLayout
         }
 
         if (mEmptyShadeView != null) {
-            // Over Liquid Glass or the COS shade the empty shade reads white, as in the dark
-            // theme, rather than dark over the glass.
-            final Configuration config = mContext.getResources().getConfiguration();
-            final boolean night = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                    == Configuration.UI_MODE_NIGHT_YES;
-            final Context colors;
-            if (!night && LiquidGlass.whiteShadeContent(mContext)) {
-                final Configuration dark = new Configuration(config);
-                dark.uiMode = (dark.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
-                        | Configuration.UI_MODE_NIGHT_YES;
-                colors = mContext.createConfigurationContext(dark);
-            } else {
-                colors = mContext;
-            }
-            final @ColorInt int emptyOnSurface = colors.getColor(
-                    com.android.internal.R.color.materialColorOnSurface);
-            final @ColorInt int emptyOnSurfaceVariant = colors.getColor(
-                    com.android.internal.R.color.materialColorOnSurfaceVariant);
             if (ShowIconInEmptyShade.isEnabled()) {
-                ((EmptyShadeIconView) mEmptyShadeView).setContentColor(emptyOnSurface);
+                ((EmptyShadeIconView) mEmptyShadeView).setContentColor(onSurface);
             } else {
-                ((EmptyShadeView) mEmptyShadeView).setTextColors(
-                        emptyOnSurface, emptyOnSurfaceVariant);
+                ((EmptyShadeView) mEmptyShadeView).setTextColors(onSurface, onSurfaceVariant);
             }
         }
     }
@@ -5957,6 +5941,7 @@ public class NotificationStackScrollLayout
             return;
         }
         mAmbientState.setDozing(dozing);
+        LockscreenStack.setDozing(dozing);
         requestChildrenUpdate();
         notifyHeightChangeListener(mShelf);
     }
@@ -7512,7 +7497,9 @@ public class NotificationStackScrollLayout
                 // TODO(b/388469101) draw these children in z-order
                 ExpandableView child = getChildAtIndex(i);
                 if (shouldSkipBlurForChild(child)) {
+                    int arcSave = prepareSwitchArcCanvas(canvas, child);
                     super.drawChild(canvas, child, getDrawingTime());
+                    if (arcSave >= 0) canvas.restoreToCount(arcSave);
                 }
             }
         } else {
@@ -7526,6 +7513,36 @@ public class NotificationStackScrollLayout
     }
 
     private float mCosSwitchShift;
+    private float mSwitchArcProgress = -1f;
+    private boolean mSwitchArcFromQs;
+    private int mSwitchArcWidth;
+
+    /**
+     * Bows the rows with a running panel switch, as Lunaris does
+     * (LunarisQsPanelSwipeController): [progress] runs from the notifications (0) to Quick
+     * Settings (1), or is negative when no switch runs.
+     */
+    public void setCosSwitchArc(float progress, boolean fromQs, int width) {
+        if (progress == mSwitchArcProgress && fromQs == mSwitchArcFromQs
+                && width == mSwitchArcWidth) {
+            return;
+        }
+        mSwitchArcProgress = progress;
+        mSwitchArcFromQs = fromQs;
+        mSwitchArcWidth = width;
+        invalidate();
+    }
+
+    /** Lunaris' preparePanelSwipeCanvas: shifts [child] by its depth on screen. */
+    private int prepareSwitchArcCanvas(Canvas canvas, View child) {
+        if (mSwitchArcProgress < 0f) return -1;
+        float depth = (getTop() + child.getY()) / Math.max(1f, getRootView().getHeight());
+        float translation = com.android.systemui.qs.LunarisQsMotion.panelRowOffset(
+                mSwitchArcProgress, mSwitchArcFromQs, depth, mSwitchArcWidth);
+        int saveCount = canvas.save();
+        canvas.translate(translation, 0f);
+        return saveCount;
+    }
 
     /** Fades the stack with its panel while side-by-side COS panels switch. */
     public void setCosSwitchAlpha(float alpha) {
@@ -7539,6 +7556,13 @@ public class NotificationStackScrollLayout
     }
 
     private void applyClipToCanvas(Canvas canvas) {
+        if (mSwitchArcProgress >= 0f && mShouldUseRoundedRectClipping) {
+            android.graphics.RectF bounds = new android.graphics.RectF();
+            mRoundedClipPath.computeBounds(bounds, true);
+            canvas.clipRect(bounds.left - mCosSwitchShift - mSwitchArcWidth, bounds.top,
+                    bounds.right - mCosSwitchShift + mSwitchArcWidth, bounds.bottom);
+            return;
+        }
         if (mShouldUseRoundedRectClipping) {
             // clip by the positive path if it is defined
             if (mCosSwitchShift != 0f) {
@@ -7557,6 +7581,15 @@ public class NotificationStackScrollLayout
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        int arcSave = prepareSwitchArcCanvas(canvas, child);
+        try {
+            return drawChildUnbowed(canvas, child, drawingTime);
+        } finally {
+            if (arcSave >= 0) canvas.restoreToCount(arcSave);
+        }
+    }
+
+    private boolean drawChildUnbowed(Canvas canvas, View child, long drawingTime) {
         if (mShadeReveal < 1f && mRevealOrder.containsKey(child)
                 && mBlurEffect == null && mBlurFade >= 1f) {
             return drawRevealChild(canvas, child, drawingTime);

@@ -62,6 +62,7 @@ import dagger.Lazy
 import java.io.PrintWriter
 import javax.inject.Inject
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -102,6 +103,8 @@ constructor(
         private const val PUSHBACK_SCALE_FOR_LAUNCHER = 0.05f
 
         private const val PUSHBACK_SCALE_FOR_APP = 0.025f
+        private const val SHADE_BLUR_STEP_PX = 2
+        private const val SHADE_BLUR_SCALE_STEPS = 512f
 
         private const val TAG = "DepthController"
     }
@@ -255,7 +258,13 @@ constructor(
             scheduleUpdate()
         }
 
-    private fun computeBlurAndZoomOut(): Pair<Int, Float> {
+    private fun computeShadeBlurRadius(): Float {
+        if (Flags.notificationShadeBlur()) {
+            val shadeBlurProgress = if (shouldApplyShadeBlur()) shadeExpansion else 0f
+            val qsBlurProgress = MathUtils.saturate(qsPanelExpansion) * shadeExpansion
+            return maxBlurRadiusPx * max(shadeBlurProgress, qsBlurProgress)
+        }
+
         val animationRadius =
             MathUtils.constrain(
                 shadeAnimation.radius,
@@ -268,13 +277,24 @@ constructor(
                     if (shouldApplyShadeBlur()) shadeExpansion else 0f
                 )
             )
-        var combinedBlur =
+        val combinedBlur =
             (expansionRadius * INTERACTION_BLUR_FRACTION +
                 animationRadius * ANIMATION_BLUR_FRACTION)
         val qsExpandedRatio =
             ShadeInterpolation.getNotificationScrimAlpha(qsPanelExpansion) * shadeExpansion
-        combinedBlur = max(combinedBlur, blurUtils.blurRadiusOfRatio(qsExpandedRatio))
-        combinedBlur = max(combinedBlur, blurUtils.blurRadiusOfRatio(transitionToFullShadeProgress))
+        return max(combinedBlur, blurUtils.blurRadiusOfRatio(qsExpandedRatio))
+    }
+
+    private fun computeBlurAndZoomOut(): Pair<Int, Float> {
+        val combinedBlur =
+            if (windowRootViewBlurInteractor.isShadeBlurEnabled.value) {
+                max(
+                    computeShadeBlurRadius(),
+                    blurUtils.blurRadiusOfRatio(transitionToFullShadeProgress),
+                )
+            } else {
+                0f
+            }
         var shadeRadius = max(combinedBlur, wakeAndUnlockBlurRadius)
 
         if (areBlursDisabledForAppLaunch || blursDisabledForUnlock) {
@@ -284,7 +304,7 @@ constructor(
         // Brightness slider removes blur
         shadeRadius *= (1 - brightnessMirrorSpring.ratio)
 
-        var blur = shadeRadius.toInt()
+        var blur = quantizeShadeBlurRadius(shadeRadius)
 
         // If the blur comes from waking up, we don't want to zoom out the background
         val zoomOut =
@@ -341,8 +361,22 @@ constructor(
             }
 
     @VisibleForTesting
-    fun zoomOutAsScale(zoomOutProgress: Float): Float =
-        1.0f - zoomOutProgress * getPushbackScale(isHomeFocused)
+    fun zoomOutAsScale(zoomOutProgress: Float): Float {
+        val scale = 1.0f - zoomOutProgress * getPushbackScale(isHomeFocused)
+        return (scale * SHADE_BLUR_SCALE_STEPS).roundToInt() / SHADE_BLUR_SCALE_STEPS
+    }
+
+    // Snap the radius to even pixels so a slow drag does not push a new blur to
+    // SurfaceFlinger for every sub-step.
+    private fun quantizeShadeBlurRadius(blurRadius: Float): Int {
+        val blur = blurRadius.toInt()
+        if (blur <= SHADE_BLUR_STEP_PX) {
+            return blur
+        }
+        val quantized =
+            ((blur + SHADE_BLUR_STEP_PX / 2) / SHADE_BLUR_STEP_PX) * SHADE_BLUR_STEP_PX
+        return MathUtils.constrain(quantized, 0, blurUtils.maxBlurRadius.toInt())
+    }
 
     private fun getPushbackScale(isHomeFocused: Boolean): Float =
         if (isHomeFocused) PUSHBACK_SCALE_FOR_LAUNCHER else PUSHBACK_SCALE_FOR_APP
@@ -489,6 +523,9 @@ constructor(
         shadeAnimation.setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY)
         brightnessMirrorSpring.setStiffness(SpringForce.STIFFNESS_LOW)
         brightnessMirrorSpring.setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY)
+        applicationScope.launch {
+            windowRootViewBlurInteractor.isShadeBlurEnabled.collect { scheduleUpdate() }
+        }
         applicationScope.launch {
             focusedDisplayRepository.globallyFocusedTask.collect { focusedTask ->
                 if (focusedTask == null || focusedTask.displayId != DEFAULT_DISPLAY) return@collect
@@ -676,15 +713,14 @@ constructor(
     }
 
     private fun scheduleUpdate() {
-        val (blur, zoomOutFromShadeRadius) = computeBlurAndZoomOut()
-        zoomOutCalculatedFromShadeRadius = zoomOutFromShadeRadius
-
         // Do not blur or zoom out the wallpaper if the blurred wallpaper is not supported.
         if (!windowRootViewBlurInteractor.isBlurredWallpaperOnShadeSupported) {
             return
         }
 
         if (Flags.bouncerUiRevamp() || Flags.glanceableHubBlurredBackground()) {
+            val (blur, zoomOutFromShadeRadius) = computeBlurAndZoomOut()
+            zoomOutCalculatedFromShadeRadius = zoomOutFromShadeRadius
             if (windowRootViewBlurInteractor.isBlurCurrentlySupported.value) {
                 updateScheduled =
                     windowRootViewBlurInteractor.requestBlurForShade(
@@ -705,6 +741,7 @@ constructor(
             return
         }
         updateScheduled = true
+        val (blur, _) = computeBlurAndZoomOut()
         blurUtils.prepareBlur(blur)
         choreographer.postFrameCallback(updateBlurCallback)
     }

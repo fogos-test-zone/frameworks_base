@@ -18,6 +18,10 @@
 
 package com.android.systemui.media.remedia.ui.compose
 
+import androidx.compose.foundation.layout.height
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.ui.compose.StyledNavigationSeekBar
+import com.android.systemui.media.controls.ui.compose.rememberMediaSeekBarStyle
 import android.util.Log
 import android.view.ViewConfiguration
 import androidx.compose.animation.AnimatedVisibility
@@ -102,6 +106,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -119,9 +124,11 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -182,6 +189,7 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaSettingsButtonViewMo
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.verticalSquish
 import com.android.systemui.qs.shared.style.LiquidGlassSurface
+import com.android.systemui.qs.shared.style.LocalGlassClipWindow
 import com.android.systemui.qs.shared.style.glassRim
 import com.android.systemui.qs.shared.style.liquidGlassOn
 import com.android.systemui.res.R
@@ -365,18 +373,38 @@ private fun CardCarouselContent(
                             } else {
                                 MediaPresentationStyle.Thumbnail
                             }
-                        Card(
-                            mediaViewModel = viewModel,
-                            cardIndex = pageIndex,
-                            cardStyle = presentation,
-                            carouselStyle = presentationStyle,
-                            mediaSquishiness = mediaSquishiness,
-                            expansion = expansion,
-                            modifier =
-                                Modifier.maskClip(roundedCornerShape)
-                                    .fillMaxWidth()
-                                    .sysuiResTag(MediaRes.MEDIA_CONTROLS),
-                        )
+                        // A neighbour is laid out at full width and only drawn through its mask,
+                        // so its glass blur is clipped to that mask too.
+                        val item = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                        val drawInfo = carouselItemDrawInfo
+                        val maskInWindow = remember(drawInfo) {
+                            {
+                                item[0]
+                                    ?.takeIf { it.isAttached }
+                                    ?.let {
+                                        val mask = drawInfo.maskRect
+                                        Rect(
+                                            it.localToWindow(mask.topLeft),
+                                            it.localToWindow(mask.bottomRight),
+                                        )
+                                    }
+                            }
+                        }
+                        CompositionLocalProvider(LocalGlassClipWindow provides maskInWindow) {
+                            Card(
+                                mediaViewModel = viewModel,
+                                cardIndex = pageIndex,
+                                cardStyle = presentation,
+                                carouselStyle = presentationStyle,
+                                mediaSquishiness = mediaSquishiness,
+                                expansion = expansion,
+                                modifier =
+                                    Modifier.onPlaced { item[0] = it }
+                                        .maskClip(roundedCornerShape)
+                                        .fillMaxWidth()
+                                        .sysuiResTag(MediaRes.MEDIA_CONTROLS),
+                            )
+                        }
                     }
                 }
             }
@@ -964,7 +992,8 @@ private fun ContentScope.CompactCardForeground(
 @Composable
 private fun compactCardBackground(): Modifier =
     if (liquidGlassOn) {
-        Modifier.glassRim(CompactCardShape).background(LiquidGlassSurface, CompactCardShape)
+        Modifier.glassRim(CompactCardShape, clipSideways = true)
+            .background(LiquidGlassSurface, CompactCardShape)
     } else {
         Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
     }
@@ -1068,6 +1097,17 @@ private fun ContentScope.Navigation(
                 if (isSeekBarVisible) {
                     // To allow the seek bar slider to fade in and out, it's tagged as an element.
                     Element(key = Media.Elements.SeekBarSlider, modifier = Modifier.weight(1f)) {
+                        val seekBarStyle by rememberMediaSeekBarStyle()
+                        if (seekBarStyle != MediaSeekBarStyle.DEFAULT) {
+                            StyledNavigationSeekBar(
+                                navigation = viewModel,
+                                style = seekBarStyle,
+                                artwork = null,
+                                isPlaying = viewModel.isSquiggly,
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            )
+                            return@Element
+                        }
                         val sliderDragDelta = remember {
                             // Not a mutableStateOf - this is never accessed in composition and
                             // using an anonymous object avoids generics boxing of inline Offset.

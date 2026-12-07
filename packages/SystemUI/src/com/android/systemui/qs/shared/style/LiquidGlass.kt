@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -152,22 +153,31 @@ object LiquidGlass {
                 state
                     ?: run {
                         val resolver = context.applicationContext.contentResolver
+                        // Glass without the shade blur under it reads as broken tiles and a
+                        // dark header on a light panel, so it follows Lunaris' shade blur toggle.
                         val read = {
                             Settings.Secure.getIntForUser(resolver, SETTING, 0, UserHandle.USER_CURRENT) !=
-                                0
+                                0 &&
+                                com.android.systemui.penguin.ShadeBlur.isOn(
+                                    context.applicationContext
+                                )
                         }
                         val value = mutableStateOf(read())
                         LiquidGlassTune.start()
-                        resolver.registerContentObserver(
-                            Settings.Secure.getUriFor(SETTING),
-                            false,
+                        val observer =
                             object : ContentObserver(Handler(Looper.getMainLooper())) {
                                 override fun onChange(selfChange: Boolean) {
                                     value.value = read()
                                 }
-                            },
-                            UserHandle.USER_ALL,
-                        )
+                            }
+                        for (key in listOf(SETTING, com.android.systemui.penguin.ShadeBlur.KEY)) {
+                            resolver.registerContentObserver(
+                                Settings.Secure.getUriFor(key),
+                                false,
+                                observer,
+                                UserHandle.USER_ALL,
+                            )
+                        }
                         value.also { state = it }
                     }
             }
@@ -180,6 +190,22 @@ object LiquidGlass {
      */
     @JvmStatic
     fun whiteShadeContent(context: Context): Boolean = isEnabled(context)
+
+    /**
+     * [context] itself, or a dark-theme copy of it when [whiteShadeContent] asks for white shade
+     * content in the light theme: resolve on-surface colors from it.
+     */
+    @JvmStatic
+    fun whiteShadeContext(context: Context): Context {
+        val config = context.resources.configuration
+        val night = config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        if (night || !whiteShadeContent(context)) return context
+        val dark = android.content.res.Configuration(config)
+        dark.uiMode = (dark.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return context.createConfigurationContext(dark)
+    }
 
     @JvmStatic
     fun notificationGap(res: Resources, default: Int): Int =
@@ -818,11 +844,15 @@ private fun <T> releaseSpring() = spring<T>(dampingRatio = 0.38f, stiffness = Sp
 fun Modifier.glassPress(): Modifier = liquidGlassPress(liquidGlassEnabled())
 
 @Composable
-fun Modifier.glassRim(shape: Shape, strength: Float = 1f): Modifier =
+fun Modifier.glassRim(
+    shape: Shape,
+    strength: Float = 1f,
+    clipSideways: Boolean = false,
+): Modifier =
     when {
         !liquidGlassEnabled() -> this
-        liquidGlassCosStyle() -> glassBlurRegion(shape)
-        else -> glassBlurRegion(shape).liquidGlassRim(shape, strength)
+        liquidGlassCosStyle() -> glassBlurRegion(shape, clipSideways = clipSideways)
+        else -> glassBlurRegion(shape, clipSideways = clipSideways).liquidGlassRim(shape, strength)
     }
 
 @Composable
@@ -837,14 +867,21 @@ val LocalGlassBlurAlpha = compositionLocalOf<() -> Float> { { 1f } }
 
 val LocalGlassClipBottom = compositionLocalOf<() -> Float> { { Float.POSITIVE_INFINITY } }
 
+/**
+ * The part of the window the glass may blur, or null for no limit. A carousel masks its neighbour
+ * cards to thumbnails only when drawing, and a blur region does not take that mask.
+ */
+val LocalGlassClipWindow =
+    compositionLocalOf<() -> androidx.compose.ui.geometry.Rect?> { { null } }
+
 @Composable
-fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
+fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0, clipSideways: Boolean = false): Modifier {
     val view = LocalView.current
     val drawable = remember(view) { arrayOfNulls<BackgroundBlurDrawable>(1) }
     LiquidGlassTune.generation.value
     val cosShade = rememberCosFeature(CosFeature.Shade)
     val panelBlur = LiquidGlassTune.f("cos_panel_blur", 62.0f)
-    val radius =
+    val glassRadius =
         if (material >= 5) panelBlur.toInt()
         else if (material != 0) LiquidGlassTune.f("cos_blur", 62.0f).toInt()
         // Over the COS shade glass, tiles at the panel's radius reuse its blur pass in
@@ -852,6 +889,9 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
         else if (cosShade) LiquidGlassTune.f("tile_blur_cos", panelBlur).toInt()
         else LiquidGlassTune.f("tile_blur", 90.0f).toInt()
     val allowed = LocalGlassBlurAllowed.current
+    // Lunaris' shade blur toggle: the shade glass falls back to solid panels.
+    val shadeBlur = com.android.systemui.penguin.rememberShadeBlur()
+    val radius = if (shadeBlur) glassRadius else 0
     SideEffect { if (radius <= 0) drawable[0]?.setVisible(false, false) }
     DisposableEffect(view) { onDispose { drawable[0]?.setVisible(false, false) } }
     if (radius <= 0) return this
@@ -859,6 +899,8 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
     val originY = remember { mutableStateOf(0f) }
     val fade = LocalGlassBlurAlpha.current
     val clipBottom = LocalGlassClipBottom.current
+    val clipWindow = LocalGlassClipWindow.current
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // The COS lockscreen draws its art in this window, over anything the compositor blurs behind
     // it, so glass in front of that art is drawn here instead.
     val overArt = GlassBackdrop.drawing.value
@@ -873,20 +915,20 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
             }
     }
     return onGloballyPositioned { coordinates ->
+            placed[0] = coordinates
             val clipped = coordinates.boundsInWindow()
             val origin = coordinates.positionInWindow()
             originY.value = origin.y
             val windowWidth = view.rootView.width.toFloat()
             val windowHeight = view.rootView.height.toFloat()
-            val left =
-                if (clipped.left <= 0.5f) minOf(clipped.left, origin.x) else clipped.left
+            // Only the vertical clip matters (a tile scrolled out of the panel must not blur
+            // outside it). Sideways, the bounds of the layouts around a tile do not clip what it
+            // draws: rows bowing past them in the Lunaris panel switch keep their whole glass
+            // instead of a cut-off pill. A carousel card clipped to a thumbnail asks for its
+            // sideways clip too, or its blur covers the full card width past the carousel.
+            val left = if (clipSideways) clipped.left else origin.x
             val top = if (clipped.top <= 0.5f) minOf(clipped.top, origin.y) else clipped.top
-            val right =
-                if (clipped.right >= windowWidth - 0.5f) {
-                    maxOf(clipped.right, origin.x + coordinates.size.width)
-                } else {
-                    clipped.right
-                }
+            val right = if (clipSideways) clipped.right else origin.x + coordinates.size.width
             val bottom =
                 if (clipped.bottom >= windowHeight - 0.5f) {
                     maxOf(clipped.bottom, origin.y + coordinates.size.height)
@@ -908,7 +950,18 @@ fun Modifier.glassBlurRegion(shape: Shape, material: Int = 0): Modifier {
                 }
             onDrawBehind {
                 val full = visible.value ?: androidx.compose.ui.geometry.Rect(Offset.Zero, size)
-                val shown = full.copy(bottom = minOf(full.bottom, clipBottom() - originY.value))
+                var shown = full.copy(bottom = minOf(full.bottom, clipBottom() - originY.value))
+                val window = clipWindow()
+                val coordinates = placed[0]
+                if (window != null && coordinates != null && coordinates.isAttached) {
+                    shown =
+                        shown.intersect(
+                            androidx.compose.ui.geometry.Rect(
+                                coordinates.windowToLocal(window.topLeft),
+                                coordinates.windowToLocal(window.bottomRight),
+                            )
+                        )
+                }
                 val alpha = fade().coerceIn(0f, 1f)
                 if (!allowed() || alpha < 0.01f || shown.width < 1f || shown.height < 1f) {
                     drawable[0]?.setVisible(false, false)

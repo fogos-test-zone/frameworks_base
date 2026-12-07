@@ -23,6 +23,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.Icon;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.util.Property;
@@ -41,6 +43,7 @@ import com.android.systemui.res.R;
 import com.android.systemui.statusbar.StatusBarIconView;
 import com.android.systemui.statusbar.notification.stack.AnimationFilter;
 import com.android.systemui.statusbar.notification.stack.AnimationProperties;
+import com.android.systemui.statusbar.notification.shared.NotificationMinimalism;
 import com.android.systemui.statusbar.notification.stack.ViewState;
 
 import java.util.HashMap;
@@ -118,6 +121,7 @@ public class NotificationIconContainer extends ViewGroup {
     private boolean mDisallowNextAnimation;
     private boolean mAnimationsEnabled = true;
     private ArrayMap<String, StatusBarIcon> mReplacingIcons;
+    private boolean mAlignToCenter = false;
     // Keep track of the last visible icon so collapsed container can report on its location
     private IconState mLastVisibleIconState;
     private IconState mFirstVisibleIconState;
@@ -260,7 +264,7 @@ public class NotificationIconContainer extends ViewGroup {
         mIconSize = size;
     }
 
-    private void updateState() {
+    public void updateState() {
         resetViewStates();
         calculateIconXTranslations();
         applyIconStates();
@@ -562,13 +566,56 @@ public class NotificationIconContainer extends ViewGroup {
      * @return The right boundary (not the RTL compatible end) of the area that icons can be added.
      */
     protected float getRightBound() {
+        if (mAlignToCenter && NotificationMinimalism.isEnabled()) {
+            float contentWidth = computeVisibleIconsWidth();
+            float blockLeft = centeredBlockLeft(contentWidth);
+            return blockLeft + contentWidth - getActualPaddingEnd();
+        }
         return getActualWidth() - getActualPaddingEnd();
+    }
+
+    public void setAlignToCenter(boolean alignToCenter) {
+        if (mAlignToCenter == alignToCenter) return;
+        mAlignToCenter = alignToCenter;
+        if (mIsStaticLayout) {
+            updateState();
+        } else {
+            calculateIconXTranslations();
+            applyIconStates();
+        }
+    }
+
+    public boolean isAlignToCenter() {
+        return mAlignToCenter;
+    }
+
+    private float computeVisibleIconsWidth() {
+        if (mIconSize == 0) return 0f;
+        float weightedWidth = 0f;
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            IconState state = mIconStates.get(child);
+            if (state != null && !state.hidden && state.iconAppearAmount > 0f) {
+                weightedWidth += state.iconAppearAmount * mIconSize;
+            }
+        }
+        if (weightedWidth == 0f) return 0f;
+        return getActualPaddingStart() + weightedWidth + getActualPaddingEnd();
+    }
+
+    private float centeredBlockLeft(float contentWidth) {
+        return Math.max((getActualWidth() - contentWidth) / 2f, 0f);
     }
 
     /**
      * @return The left boundary (not the RTL compatible start) of the area that icons can be added.
      */
     protected float getLeftBound() {
+        if (mAlignToCenter && NotificationMinimalism.isEnabled()) {
+            float contentWidth = computeVisibleIconsWidth();
+            float blockLeft = centeredBlockLeft(contentWidth);
+            return blockLeft + getActualPaddingStart();
+        }
         return getActualPaddingStart();
     }
 
@@ -778,13 +825,18 @@ public class NotificationIconContainer extends ViewGroup {
                     }
                 }
                 icon.setVisibleState(visibleState, animationsAllowed);
-                if (mOverrideIconColor) {
-                    int overrideIconColor = mForcedOverrideIconColor != 0
-                            ? mForcedOverrideIconColor
-                            : mUseInverseOverrideIconColor
-                                    ? mThemedTextColorPrimaryInverse : mThemedTextColorPrimary;
-                    icon.setIconColor(overrideIconColor,
-                            /* animate= */ needsCannedAnimation && animationsAllowed);
+                boolean newIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
+                            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
+                if (!newIconStyle || icon.getStatusBarIcon() == null
+                        || icon.getStatusBarIcon().pkg.contains("systemui")) {
+                    if (mOverrideIconColor) {
+                        int overrideIconColor = mForcedOverrideIconColor != 0
+                                ? mForcedOverrideIconColor
+                                : mUseInverseOverrideIconColor
+                                        ? mThemedTextColorPrimaryInverse : mThemedTextColorPrimary;
+                        icon.setIconColor(overrideIconColor,
+                                /* animate= */ needsCannedAnimation && animationsAllowed);
+                    }
                 }
                 if (animate) {
                     animateTo(icon, animationProperties);
@@ -814,7 +866,15 @@ public class NotificationIconContainer extends ViewGroup {
         public void initFrom(View view) {
             super.initFrom(view);
             if (view instanceof StatusBarIconView) {
-                iconColor = ((StatusBarIconView) view).getStaticDrawableColor();
+                StatusBarIconView icon = (StatusBarIconView) view;
+                boolean newIconStyle = Settings.System.getIntForUser(getContext().getContentResolver(),
+                            Settings.System.STATUSBAR_COLORED_ICONS, 0, UserHandle.USER_CURRENT) == 1;
+                if (!newIconStyle || icon.getStatusBarIcon() == null
+                        || icon.getStatusBarIcon().pkg.contains("systemui")) {
+                    iconColor = ((StatusBarIconView) view).getStaticDrawableColor();
+                } else {
+                    iconColor = StatusBarIconView.NO_COLOR;
+                }
             }
         }
     }

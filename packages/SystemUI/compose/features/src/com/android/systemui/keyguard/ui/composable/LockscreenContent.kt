@@ -220,6 +220,11 @@ class LockscreenContent(
         // as soon as the shade covers the lock screen or the lock screen is left. The glass
         // bouncer is see-through, so the stack fades out under it instead.
         DisposableEffect(Unit) { onDispose { NowBarStack.alpha.value = 1f } }
+        DisposableEffect(Unit) { onDispose { LockscreenStack.bouncerCover = 0f } }
+        LaunchedEffect(Unit) {
+            snapshotFlow { overlaid { it == Overlays.Bouncer }.coerceIn(0f, 1f) }
+                .collect { LockscreenStack.bouncerCover = it }
+        }
         LaunchedEffect(Unit) {
             snapshotFlow {
                     val fold = (1f - 2f * (player?.nowBarFraction ?: 0f)).coerceAtLeast(0f)

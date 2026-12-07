@@ -16,6 +16,7 @@
 
 package com.android.systemui.qs.ui.composable
 
+import com.android.compose.modifiers.padding as dynamicPadding
 import android.media.AudioManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.PlatformSliderDefaults
+import com.android.systemui.penguin.isPullingOverlay
 import com.android.systemui.common.shared.colors.SystemUISliderColors
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.CosShadeSwitch
@@ -173,7 +175,10 @@ constructor(
         val cosShade = rememberCosFeature(CosFeature.Shade)
         val notificationsShown by
             remember(layoutState) {
-                derivedStateOf { Overlays.NotificationsShade in layoutState.currentOverlays }
+                derivedStateOf {
+                    Overlays.NotificationsShade in layoutState.currentOverlays &&
+                        !layoutState.isPullingOverlay(Overlays.NotificationsShade)
+                }
             }
         val besideNotifications = cosShade && notificationsShown
         if (!shown && !besideNotifications) return
@@ -513,7 +518,16 @@ private fun ContentScope.QuickSettingsLayout(
             val volumeSliderViewModel =
                 if (stockOverlay || isVolumeDetailsEnabled) volumeSliderViewModel() else null
             val glass = stockOverlay && liquidGlassOn
-            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            // Lunaris (AxQsPanels): while the panels swipe, the scroller's clip widens by the
+            // swipe overflow, with the content padded back, so bowing rows are not cut.
+            val swipeOverflow = com.android.systemui.penguin.lunarisSwipeOverflow()
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .dynamicPadding(horizontal = { -swipeOverflow.roundToPx() })
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = swipeOverflow)
+            ) {
                 Media(
                     viewModelFactory = qsContainerViewModel.mediaViewModelFactory,
                     presentationStyle = MediaPresentationStyle.Compact,

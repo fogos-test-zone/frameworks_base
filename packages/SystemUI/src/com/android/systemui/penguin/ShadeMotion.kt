@@ -8,6 +8,9 @@ package com.android.systemui.penguin
 import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.runtime.Composable
 import com.android.compose.animation.scene.ObservableTransitionState
+import com.android.compose.animation.scene.OverlayKey
+import com.android.compose.animation.scene.SceneTransitionLayoutState
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.SceneTransitionsBuilder
 import com.android.compose.animation.scene.TransitionBuilder
 import com.android.compose.animation.scene.TransitionKey
@@ -17,26 +20,25 @@ val CosShadeSwitch = TransitionKey("CosShadeSwitch")
 fun ObservableTransitionState.isCosShadeSwitch(): Boolean =
     this is ObservableTransitionState.Transition && key == CosShadeSwitch
 
+/**
+ * Whether [overlay] is being pulled open or closed. The COS panel beside it is not composed then,
+ * so each frame of the pull lays out one panel rather than both.
+ */
+fun SceneTransitionLayoutState.isPullingOverlay(overlay: OverlayKey): Boolean =
+    (currentTransition as? TransitionState.Transition.ShowOrHideOverlay)?.overlay == overlay
+
 /** Part of a tablet panel switch over which the panel being left fades out. */
 const val PANEL_SWITCH_FADE_OUT_END = 0.5f
 
 /** Part of a tablet panel switch after which the panel switched to fades in. */
 const val PANEL_SWITCH_FADE_IN_START = 0.3f
 
-/** Part of a phone panel switch over which the panel being left fades as it slides out. */
-const val SLIDE_SWITCH_FADE_OUT_END = 0.6f
-
-/** Part of a phone panel switch after which the panel switched to fades in as it slides in. */
-const val SLIDE_SWITCH_FADE_IN_START = 0.2f
-
-/** Alpha of a phone panel at [progress] of a sliding switch it is [leaving] or switching to. */
+/**
+ * Alpha of a phone panel at [progress] of a sliding switch it is [leaving] or switching to:
+ * Lunaris' smoothstep cross-fade over the whole switch (LunarisQsMotion.panelSwipeAlpha).
+ */
 fun slideSwitchAlpha(leaving: Boolean, progress: Float): Float =
-    if (leaving) {
-        1f - (progress / SLIDE_SWITCH_FADE_OUT_END).coerceIn(0f, 1f)
-    } else {
-        ((progress - SLIDE_SWITCH_FADE_IN_START) / (1f - SLIDE_SWITCH_FADE_IN_START))
-            .coerceIn(0f, 1f)
-    }
+    lunarisSwitchAlpha(leaving, progress)
 
 /** Alpha of a tablet panel at [progress] of a switch it is [leaving] or switching to. */
 fun panelSwitchAlpha(leaving: Boolean, progress: Float): Float =
