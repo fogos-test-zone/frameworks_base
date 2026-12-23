@@ -90,6 +90,10 @@ fun CosShadeGlass(state: SceneTransitionLayoutState) {
         )
         return
     }
+    // On phones in landscape split shade, CosShadeGlass's full-screen BlurRegion paints
+    // 0 pixels (totally transparent). Let NotificationShadeDepthController apply the window's
+    // native backgroundBlurRadius instead, which BlurFilter still renders as COS panel glass.
+    if (isLandscapeSplitShade()) return
     // This glass blurs the screen in place of the shade window, whose own blur would show through
     // it as the glass fades out.
     DisposableEffect(Unit) {
